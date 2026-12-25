@@ -33,7 +33,8 @@ extern "C" bool fc_gpu_meter(uint64_t imageId,double* ev) noexcept {
             compute.run(bindings,&push,sizeof(push),ow*h*3);push.op=1;compute.run(bindings,&push,sizeof(push),oh);
             double value=0;for(int i=0;i<oh;++i) value+=static_cast<float*>(result.mapped)[i];
             fc_gpu_count(FC_STATISTIC_READBACK,oh*4);
-            *ev=-std::log2(value/.184);if(std::isinf(*ev)) *ev=0;
+            // Keep the mean and the .26 target (.184 plus half a stop) in step with PreviewMeter.kt.
+            *ev=-std::log2(value*value/.26);if(std::isinf(*ev)) *ev=0;
             if(!std::isfinite(*ev)) throw std::runtime_error("Nonfinite GPU exposure statistic");
         }
         fc_gpu_release(g);return true;

@@ -8,6 +8,9 @@ import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer
 
+/** Editor previews only; saved photos always render at full resolution. */
+internal const val EDIT_PREVIEW_PIXELS=1_500_000
+
 /** Immutable direct-memory input, owned by the serial FilmWorker editing session. */
 class EditInput {
     data class Prepared(val pixels: ByteBuffer?,val width: Int,val height: Int,val record: JSONObject,val framing: CaptureFraming,val owner: VulkanRawDeveloper.FilmInput) {
@@ -38,7 +41,7 @@ class EditInput {
         }
         val framing=if(raw.record.has("rawImport")) CaptureFraming.dng(raw.record.getJSONArray("dngCrop"),raw.frame.right-raw.frame.left,raw.frame.bottom-raw.frame.top)
             else CaptureFraming.read(raw.record.optJSONObject("framing"),raw.frame.right-raw.frame.left,raw.frame.bottom-raw.frame.top)
-        val converted=timing.stage("rawDevelop") {VulkanRawDeveloper(if(fullResolution) RawLimits.MAX_PIXELS else 3_000_000).developGpuProPhoto(raw.frame,raw.rotation,framing.crop)}
+        val converted=timing.stage("rawDevelop") {VulkanRawDeveloper(if(fullResolution) RawLimits.MAX_PIXELS else EDIT_PREVIEW_PIXELS).developGpuProPhoto(raw.frame,raw.rotation,framing.crop)}
         try {checkActive()} catch(e: Exception) {converted.close();throw e}
         val result=Prepared(converted.cpuPixels,converted.width,converted.height,record,framing,converted)
         ready=result;key=cacheKey;return result

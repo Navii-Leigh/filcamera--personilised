@@ -26,7 +26,8 @@ void main() {
                 for(uint c=0;c<3;++c) add(value[c],correction[c],horizontal[index+c]*params[ky+uint(k+p.ry)]);
             }
             precise float luminance=0.288*value.r+0.7119*value.g+0.0001*value.b;
-            add(total,tc,luminance*params[weights+i*p.ow+x]);
+            // Square-root mean: small bright areas pull the exposure down less than a plain average.
+            add(total,tc,sqrt(max(luminance,0.0))*params[weights+i*p.ow+x]);
         }
         rows[i]=total;
     }

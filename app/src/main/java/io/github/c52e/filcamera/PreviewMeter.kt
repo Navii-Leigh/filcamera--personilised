@@ -49,11 +49,11 @@ class PreviewMeter(private val external: Boolean=true) {
             glDrawArrays(GL_TRIANGLE_STRIP,0,4)
             scalar.rewind();glReadPixels(0,0,1,1,GL_RGBA,GL_FLOAT,scalar)
             check(glGetError()==GL_NO_ERROR) { "Preview metering failed" }
-            val mean=scalar.get(0)/scalar.get(1)
+            val root=scalar.get(0)/scalar.get(1);val mean=root*root
             require(mean.isFinite() && mean>=0) {
                 "Invalid preview meter: sum=${scalar.get(0)}, weight=${scalar.get(1)}, mean=$mean, size=${width}x$height"
             }
-            return if(mean<=1e-8f) 0f else (ln(.184f/mean)/ln(2f))
+            return if(mean<=1e-8f) 0f else (ln(TARGET/mean)/ln(2f))
         } finally {
             glBindFramebuffer(GL_FRAMEBUFFER,previous[0]);glViewport(viewport[0],viewport[1],viewport[2],viewport[3])
             glActiveTexture(GL_TEXTURE0)
@@ -73,6 +73,8 @@ class PreviewMeter(private val external: Boolean=true) {
         if(ok[0]==0) { val log=glGetProgramInfoLog(p);glDeleteProgram(p);error(log) };return p
     }
     companion object {
+        /** Mid gray .184 plus half a stop. Keep in step with gpu-runtime/meter.cpp. */
+        const val TARGET=.26f
         const val VERTEX="""#version 300 es
 void main(){vec2 p=vec2((gl_VertexID&1)==0?-1.:1.,(gl_VertexID&2)==0?-1.:1.);gl_Position=vec4(p,0,1);}
 """
@@ -101,7 +103,7 @@ void main(){
         vec3 linear=mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(vec3(.04045),c));
         // Y after standard CAT16 sRGB -> ProPhoto conversion (same space as the oracle).
         float luminance=dot(linear,vec3(.21348993,.71272146,.07381137));
-        sum+=vec2(luminance*weight,weight);
+        sum+=vec2(sqrt(luminance)*weight,weight);
     }
     color=vec4(sum,0,1);
 }

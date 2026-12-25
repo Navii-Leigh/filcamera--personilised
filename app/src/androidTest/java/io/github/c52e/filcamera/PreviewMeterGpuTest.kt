@@ -41,7 +41,7 @@ class PreviewMeterGpuTest {
                     return if(c<=.04045) c/12.92 else ((c+.055)/1.055).pow(2.4)
                 }
                 val mean=decode(rgb[0])*.21348993+decode(rgb[1])*.71272146+decode(rgb[2])*.07381137
-                val expected=if(mean<=1e-8) 0.0 else ln(.184/mean)/ln(2.0)
+                val expected=if(mean<=1e-8) 0.0 else ln(PreviewMeter.TARGET/mean)/ln(2.0)
                 for(size in listOf(192 to 256,256 to 192)) repeat(2) {
                     val actual=meter.measure(texture[0],matrix,1f,0f,size.first,size.second)
                     assertTrue("${rgb.toList()}: $actual",actual.isFinite())

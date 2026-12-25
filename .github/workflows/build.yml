@@ -27,6 +27,11 @@ jobs:
           python -c "from tools.build_support import ndk_path; print('Selected NDK:', ndk_path())"
       - run: python tools/audit_public.py
       - run: python -m unittest discover -s tools -p "test_*.py"
+      - name: Reuse the debug signing key so new builds install over old ones
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
       - run: python tools/build.py
       - uses: actions/upload-artifact@v4
         with:

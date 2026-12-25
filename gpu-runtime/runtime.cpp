@@ -46,7 +46,7 @@ bool systemMemoryLow() noexcept {
     if(auto* file=std::fopen("/proc/meminfo","r")) {
         char line[256];unsigned long long kib;
         while(std::fgets(line,sizeof(line),file)) {
-            if(std::sscanf(line,"MemAvailable: %llu kB",&kib)==1) {low=kib<256ull*1024;break;}
+            if(std::sscanf(line,"MemAvailable: %llu kB",&kib)==1) {low=kib<128ull*1024;break;}
         }
         std::fclose(file);
     }

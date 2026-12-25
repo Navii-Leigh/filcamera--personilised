@@ -91,7 +91,7 @@ class FilmTableEffect() : PreviewEffect {
     }
     override fun metadata(): Map<String,String> {
         val table=selected
-        return mapOf("meter" to "gpu-center-weighted-256-v1","enabled" to meteringEnabled.toString(),
+        return mapOf("meter" to "gpu-center-weighted-sqrt-256-v2","enabled" to meteringEnabled.toString(),
         "exposureCompensationEv" to exposureCompensationEv.toString(),
         "appliedEv" to appliedEv.toString(),"targetEv" to targetEv.toString(),"smoothingSeconds" to "0.35", "lutSource" to (table?.source ?: "isp"), "lutSha256" to (table?.sha256 ?: ""), "lutKey" to (table?.key ?: ""),"recipe" to (table?.recipe?.json()?.toString() ?: ""),"recipeHash" to (table?.recipe?.hash ?: ""),"colorRecipeHash" to (table?.recipe?.colorHash ?: ""),"omittedEffects" to "DIR spatial,Film diffusion,Print diffusion,Grain,Halation,Scanner sharpening")
     }
