@@ -12,7 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 
-internal fun isCameraAdjustment(panel: String)=panel in setOf("recipe","stock","ev","wb")
+internal fun isCameraAdjustment(panel: String)=panel in setOf("recipe","stock","ev","wb","night")
 
 /** A sibling of the preview, never a dialog or a scrim. Shares all model callbacks with the editor. */
 @Composable internal fun CameraAdjustments(model: CameraViewModel,recipe: FilmRecipe,close: ()->Unit,shutter: @Composable ()->Unit) {

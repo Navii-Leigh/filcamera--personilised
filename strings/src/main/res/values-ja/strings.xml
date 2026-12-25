@@ -298,4 +298,8 @@
     <string name="photos_imported">"%1$d 枚の写真をインポートしました。"</string>
     <string name="photos_import_failed">"%1$d 枚失敗、%2$d 枚未処理。"</string>
     <string name="photo_import_failure">"%1$d 枚目：%2$s"</string>
+    <string name="night_sky">"星空"</string>
+    <string name="night_off">"オフ"</string>
+    <string name="night_seconds">"%1$d 秒"</string>
+    <string name="night_capturing">"3 秒後に %1$d 秒間露光します。スマートフォンを動かさないでください。"</string>
 </resources>

@@ -82,7 +82,7 @@ import java.io.File
         }
     }
     val adjusting=panel=="recipe" || panel=="stock"
-    val quick=panel=="ev" || panel=="wb"
+    val quick=panel=="ev" || panel=="wb" || panel=="night"
     @Composable fun whiteBalanceButton() {
         if(camera.whiteBalance.supported && !camera.switching) CameraIconButton(CameraIcons.WhiteBalance,tr(Texts.string.white_balance),!camera.busy,
             value=if(camera.whiteBalance.selection.manual) "${camera.whiteBalance.selection.kelvin} K" else tr(Texts.string.auto),selected=panel=="wb",
@@ -93,6 +93,8 @@ import java.io.File
             CameraIconButton(CameraIcons.Exposure,tr(Texts.string.exposure),camera.info!=null && !camera.busy,
                 value="%+.1f EV".format(camera.ev*(camera.info?.evStep ?: 0f)),selected=panel=="ev",hint=tr(Texts.string.camera_exposure_compensation)) {openPanel(if(panel=="ev") "" else "ev")}
             whiteBalanceButton()
+            if(camera.info?.night?.supported==true && !camera.switching) CameraIconButton(CameraIcons.Night,tr(Texts.string.night_sky),!camera.busy,
+                value=camera.night?.let {tr(Texts.string.night_seconds,it.seconds)},selected=panel=="night" || camera.night!=null) {openPanel(if(panel=="night") "" else "night")}
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {

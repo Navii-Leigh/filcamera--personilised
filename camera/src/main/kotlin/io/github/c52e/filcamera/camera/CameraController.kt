@@ -29,7 +29,7 @@ import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
-data class CameraInfo(val id: String, val raw: Boolean, val preview: Size, val still: Size, val sensorRotation: Int, val front: Boolean, val evMin: Int, val evMax: Int, val evStep: Float, val realtimeTimestamps: Boolean, val optics: CameraOptics?=null, val route: LensRoute?=null, val ev: Int=0, val previewStreams: List<PreviewStream> = emptyList()) {
+data class CameraInfo(val id: String, val raw: Boolean, val preview: Size, val still: Size, val sensorRotation: Int, val front: Boolean, val evMin: Int, val evMax: Int, val evStep: Float, val realtimeTimestamps: Boolean, val optics: CameraOptics?=null, val route: LensRoute?=null, val ev: Int=0, val previewStreams: List<PreviewStream> = emptyList(), val night: NightOptions=NightOptions()) {
     fun previewFor(targetMm: Double?): Size = PreviewStreams.select(previewStreams,still.width,still.height,
         PreviewStreams.scale(optics?.equivalentMm,targetMm,optics?.width ?: still.width,optics?.height ?: still.height)).let {Size(it.width,it.height)}
 }
@@ -216,7 +216,8 @@ class CameraController(context: Context, private val state: (CameraState) -> Uni
     }
     fun cancelTapFocus() {handler.post {if(!pending) restoreFocus()}}
     fun tapFocus(x: Float,y: Float,id: Long,expectedCamera: Long,windowScale: Float=1f) {handler.post {
-        if(session==null || pending || processing || expectedCamera!=requestTag) return@post
+        // Night shots hold focus at infinity.
+        if(session==null || pending || processing || night!=null || expectedCamera!=requestTag) return@post
         if(!x.isFinite() || !y.isFinite() || x !in 0f..1f || y !in 0f..1f) return@post
         try {
             restoreFocus();focusRevision++;tapId=id
@@ -280,6 +281,7 @@ class CameraController(context: Context, private val state: (CameraState) -> Uni
         }.also {handler.postDelayed(it,3000)}
     }
     private var ev = 0
+    private var night: NightExposure?=null
     private var alive = true
     private var openRequests = 0
     private var targetOwnedByCamera = false
@@ -377,7 +379,8 @@ class CameraController(context: Context, private val state: (CameraState) -> Uni
         val range = c[CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE]
         info = CameraInfo(selectedRoute.openId,true,preview,still,c[CameraCharacteristics.SENSOR_ORIENTATION] ?: 0,
             c[CameraCharacteristics.LENS_FACING] == CameraCharacteristics.LENS_FACING_FRONT,range?.lower ?: 0,range?.upper ?: 0,c[CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP]?.toFloat() ?: 0f,
-            c[CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE] == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME, optics,route,previewStreams=streams)
+            c[CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE] == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME, optics,route,previewStreams=streams,night=nightOptions(c))
+        night=info!!.night.nearest(night)
         ev = (if(info!!.evStep>0f) (previousEv/info!!.evStep).roundToInt() else 0).coerceIn(info!!.evMin,info!!.evMax)
         info=info!!.copy(ev=ev)
         texture.setDefaultBufferSize(preview.width,preview.height)
@@ -501,6 +504,10 @@ class CameraController(context: Context, private val state: (CameraState) -> Uni
             modes.contains(CaptureRequest.CONTROL_AF_MODE_AUTO) -> CaptureRequest.CONTROL_AF_MODE_AUTO
             else -> CaptureRequest.CONTROL_AF_MODE_OFF }
         focusControl(builder,CaptureRequest.CONTROL_AF_MODE,if(tapAuto) CaptureRequest.CONTROL_AF_MODE_AUTO else af)
+        if(night!=null && modes.contains(CaptureRequest.CONTROL_AF_MODE_OFF)) {
+            focusControl(builder,CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_OFF)
+            if((chars?.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f)>0f) focusControl(builder,CaptureRequest.LENS_FOCUS_DISTANCE,0f)
+        }
         focusControl(builder,CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE)
         builder.set(CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER,CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER_IDLE)
         if(afRegions()) regionControl(builder,CaptureRequest.CONTROL_AF_REGIONS)
@@ -509,6 +516,29 @@ class CameraController(context: Context, private val state: (CameraState) -> Uni
         if(android.os.Build.VERSION.SDK_INT>=31 && chars?.get(CameraCharacteristics.SCALER_AVAILABLE_ROTATE_AND_CROP_MODES)?.contains(CaptureRequest.SCALER_ROTATE_AND_CROP_NONE)==true)
             builder.set(CaptureRequest.SCALER_ROTATE_AND_CROP,CaptureRequest.SCALER_ROTATE_AND_CROP_NONE)
     }
+    private fun nightOptions(c: CameraCharacteristics): NightOptions {
+        val manual=c[CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES]?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)==true
+        val exposure=c[CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE];val iso=c[CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE]
+        if(!manual || exposure==null || iso==null) return NightOptions()
+        return NightOptions.create(exposure.lower,exposure.upper,iso.lower,iso.upper).also {LocalDiagnostics.event("CAM.night","exposureNs=$exposure iso=$iso options=$it")}
+    }
+    /** Only the still uses the long shutter; the viewfinder keeps its normal frame rate. */
+    private fun nightControls(builder: CaptureRequest.Builder,value: NightExposure) {
+        focusControl(builder,CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_OFF)
+        focusControl(builder,CaptureRequest.SENSOR_EXPOSURE_TIME,value.nanoseconds)
+        focusControl(builder,CaptureRequest.SENSOR_SENSITIVITY,value.iso)
+        val longest=chars?.get(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION) ?: value.nanoseconds
+        focusControl(builder,CaptureRequest.SENSOR_FRAME_DURATION,minOf(value.nanoseconds,longest))
+        // Stabilization can drift while the phone is on a tripod.
+        if(chars?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)==true)
+            focusControl(builder,CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF)
+    }
+    fun setNight(value: NightExposure?) {handler.post {
+        if(pending || processing) return@post
+        val options=info?.night ?: return@post
+        night=options.nearest(value)
+        if(session!=null) restoreFocus()
+    }}
     private var controlledPreviewTone=false
     private var previewTone: android.hardware.camera2.params.TonemapCurve?=null
     private var toneRejected=false
@@ -606,7 +636,7 @@ class CameraController(context: Context, private val state: (CameraState) -> Uni
                 previewResult?.invoke(result)
                 sensorSample(requestTag,result)
             }
-            if (s !== session || !pending || shooting || tag?.shot!=shotRevision || tag.focus!=focusRevision) return
+            if (s !== session || !pending || shooting || night!=null || tag?.shot!=shotRevision || tag.focus!=focusRevision) return
             val af = result[CaptureResult.CONTROL_AF_STATE]
             val ae = result[CaptureResult.CONTROL_AE_STATE]
             val focused = request[CaptureRequest.CONTROL_AF_MODE]==CaptureRequest.CONTROL_AF_MODE_OFF ||
@@ -649,6 +679,12 @@ class CameraController(context: Context, private val state: (CameraState) -> Uni
         rotation = (i.sensorRotation + (if (i.front) displayDegrees else -displayDegrees) + 360) % 360
         pairer.clear(); pending = true; shooting = false
         shotRevision++;tapRestore?.let(handler::removeCallbacks)
+        if(night!=null) {
+            // Let the phone settle after the shutter tap.
+            focusTimeout=Runnable {if(pending && !shooting) takeStill()}.also {handler.postDelayed(it,NightOptions.DELAY_MS)}
+            emit(tr(Texts.string.focusing_and_metering))
+            return@post
+        }
         emit(tr(Texts.string.focusing_and_metering))
         try {
             val trigger = previewRequest().apply {
@@ -669,15 +705,17 @@ class CameraController(context: Context, private val state: (CameraState) -> Uni
         try {
             val cameraInfo = requireNotNull(info)
             val revision = shotRevision
+            val nightShot = night
             val request = captureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                 addTarget(requireNotNull(owner).reader.surface); controls(this)
+                nightShot?.let {nightControls(this,it)}
                 // Request RAW metadata only on stills; rotation is stored with the DNG.
                 set(CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE,CaptureRequest.STATISTICS_LENS_SHADING_MAP_MODE_ON)
                 val shading=chars?.get(CameraCharacteristics.SHADING_AVAILABLE_MODES) ?: intArrayOf()
                 if(shading.contains(CaptureRequest.SHADING_MODE_FAST)) set(CaptureRequest.SHADING_MODE,CaptureRequest.SHADING_MODE_FAST)
                 else if(shading.contains(CaptureRequest.SHADING_MODE_HIGH_QUALITY)) set(CaptureRequest.SHADING_MODE,CaptureRequest.SHADING_MODE_HIGH_QUALITY)
             }
-            captureTimeout = Runnable { if (pending) abortCapture(tr(Texts.string.capture_timed_out_please_retry)) }.also { handler.postDelayed(it,10000) }
+            captureTimeout = Runnable { if (pending) abortCapture(tr(Texts.string.capture_timed_out_please_retry)) }.also { handler.postDelayed(it,10000+2000L*(nightShot?.seconds ?: 0)) }
             session!!.capture(request.build(),object : CameraCaptureSession.CaptureCallback() {
                 private var captureTime: OffsetDateTime? = null
                 private var captureTimeHasSubseconds = false
@@ -700,7 +738,8 @@ class CameraController(context: Context, private val state: (CameraState) -> Uni
                         abortCapture(tr(Texts.string.missing_sensor_timestamp))
                         return
                     }
-                    val steps = result[CaptureResult.CONTROL_AE_EXPOSURE_COMPENSATION]
+                    // With auto exposure off a device may report zero; the requested brightness still applies to the render.
+                    val steps = (if(nightShot==null) result[CaptureResult.CONTROL_AE_EXPOSURE_COMPENSATION] else null)
                         ?: requireNotNull(request[CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION])
                     pairer.result(timestamp, StillMetadata(result,steps * cameraInfo.evStep,steps,captureTime,captureTimeHasSubseconds))
                     unlock()

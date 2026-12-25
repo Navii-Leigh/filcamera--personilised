@@ -29,6 +29,7 @@ internal object CameraIcons {
     })
     val Exposure=line("Exposure","M16 12 A4 4 0 1 1 8 12 A4 4 0 1 1 16 12 M12 2 L12 4 M12 20 L12 22 M2 12 L4 12 M20 12 L22 12 M5 5 L6.5 6.5 M17.5 17.5 L19 19 M5 19 L6.5 17.5 M17.5 6.5 L19 5")
     val WhiteBalance=line("WhiteBalance","M9 14 L9 5 A3 3 0 0 1 15 5 L15 14 A5 5 0 1 1 9 14 Z M12 8 L12 17 M12 17 L12 19 M18 5 L21 5 M18 9 L20 9")
+    val Night=line("Night","M20 14 A8.5 8.5 0 1 1 10 4 A6.5 6.5 0 0 0 20 14 Z M17 3 L17 7 M15 5 L19 5")
     val Reset=line("Reset","M4 9 A8 8 0 1 1 4 16 M4 3 L4 9 L10 9")
     val Tune=line("Tune","M3 6 L8 6 M12 6 L21 6 M3 12 L14 12 M18 12 L21 12 M3 18 L6 18 M10 18 L21 18 M8 3 L12 3 L12 9 L8 9 Z M14 9 L18 9 L18 15 L14 15 Z M6 15 L10 15 L10 21 L6 21 Z")
     val Photo=line("Photo","M3 4 L21 4 L21 20 L3 20 Z M3 17 L9 11 L13 15 L16 12 L21 17 M16 8 L16.01 8")

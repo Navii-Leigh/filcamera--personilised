@@ -298,4 +298,8 @@
     <string name="photos_imported">"Imported %1$d photos."</string>
     <string name="photos_import_failed">"%1$d failed; %2$d not processed."</string>
     <string name="photo_import_failure">"Photo %1$d: %2$s"</string>
+    <string name="night_sky">"Night sky"</string>
+    <string name="night_off">"Off"</string>
+    <string name="night_seconds">"%1$d s"</string>
+    <string name="night_capturing">"Exposing for %1$d s after a 3 s delay. Keep the phone still."</string>
 </resources>

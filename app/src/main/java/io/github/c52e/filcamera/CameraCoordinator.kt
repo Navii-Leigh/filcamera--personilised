@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.util.UUID
+import kotlin.math.roundToInt
 
 class CameraCoordinator(private val context: Context,private val repository: PhotoRepository,private val changed: ()->Unit) {
     data class FocusMarker(val x: Float,val y: Float,val status: TapFocusStatus)
@@ -24,7 +25,7 @@ class CameraCoordinator(private val context: Context,private val repository: Pho
     private var focusId=0L
     fun tapFocus(x: Float,y: Float) {
         val s=mutable.value;val preview=view ?: return
-        if(!active || !s.ready || s.busy || s.switching || s.framingPending) return
+        if(!active || !s.ready || s.busy || s.switching || s.framingPending || s.night!=null) return
         val point=preview.focusPoint(x,y) ?: return
         val id=++focusId
         focusMutable.value=FocusMarker(x/preview.width,y/preview.height,TapFocusStatus(id,FocusPhase.SCANNING))
@@ -33,7 +34,7 @@ class CameraCoordinator(private val context: Context,private val repository: Pho
     fun clearTapFocus() {
         focusId++;focusMutable.value=null;controller.cancelTapFocus()
     }
-    data class State(val ready: Boolean=false,val busy: Boolean=false,val updating: Boolean=false,val message: String=tr(Texts.string.starting_camera),val info: CameraInfo?=null,val ev: Int=0,val diagnostics: String="",val completed: String="",val stage: String="",val sourceStarts: Int=0,val lutRequests: Int=0,val options: List<FocalOption> = emptyList(),val selectedFocal: String="",val switching: Boolean=false,val targetMm: Double?=null,val framing: CaptureFraming?=null,val framingPending: Boolean=false,val whiteBalance: io.github.c52e.filcamera.camera.WhiteBalanceStatus=io.github.c52e.filcamera.camera.WhiteBalanceStatus(),val processing: Boolean=false)
+    data class State(val ready: Boolean=false,val busy: Boolean=false,val updating: Boolean=false,val message: String=tr(Texts.string.starting_camera),val info: CameraInfo?=null,val ev: Int=0,val diagnostics: String="",val completed: String="",val stage: String="",val sourceStarts: Int=0,val lutRequests: Int=0,val options: List<FocalOption> = emptyList(),val selectedFocal: String="",val switching: Boolean=false,val targetMm: Double?=null,val framing: CaptureFraming?=null,val framingPending: Boolean=false,val whiteBalance: io.github.c52e.filcamera.camera.WhiteBalanceStatus=io.github.c52e.filcamera.camera.WhiteBalanceStatus(),val processing: Boolean=false,val night: NightExposure?=null)
     private var catalog=LensCatalog(context.getSystemService(android.hardware.camera2.CameraManager::class.java))
     private val routeFailures=CameraRouteFailures()
     private fun options()=FocalOptions.create(catalog.entries)
@@ -165,7 +166,8 @@ class CameraCoordinator(private val context: Context,private val repository: Pho
             main.post {if(active && serial==switchSerial && next===view) {
                 next.sourceWidth=info.preview.width;next.sourceHeight=info.preview.height;next.realtimeTimestamps=info.realtimeTimestamps
                 effect.exposureCompensationEv=info.ev * info.evStep
-                mutable.value=mutable.value.copy(info=info,ev=info.ev);refreshFraming()
+                mutable.value=mutable.value.copy(info=info,ev=info.ev)
+                applyNight(info.night.nearest(mutable.value.night));refreshFraming()
             }}
         }
         main.postDelayed({if(active && serial==switchSerial && !frames) switchFailed(route,LocalDiagnostics.failure("CAM-022","startup-timeout",tr(Texts.string.lens_startup_timed_out_please_retry),details="attempt=$serial route=$route"))},10000)
@@ -233,6 +235,23 @@ class CameraCoordinator(private val context: Context,private val repository: Pho
         effect.exposureCompensationEv=ev * info.evStep
         mutable.value=mutable.value.copy(ev=ev)
     }
+    private var evBeforeNight=0f
+    /** Null returns to automatic exposure. */
+    fun night(value: NightExposure?) {
+        val s=mutable.value
+        if(!s.busy && !s.switching) applyNight(value)
+    }
+    private fun applyNight(value: NightExposure?) {
+        val s=mutable.value;val info=s.info ?: return
+        if(value==s.night) return
+        // The render meters toward a mid gray, so start darker to keep the sky dark.
+        if((value==null)!=(s.night==null) && info.evStep>0f) {
+            if(value!=null) evBeforeNight=s.ev*info.evStep
+            exposure(((if(value!=null) -1f else evBeforeNight)/info.evStep).roundToInt())
+        }
+        clearTapFocus();controller.setNight(value)
+        mutable.value=mutable.value.copy(night=value)
+    }
     fun changeRecipe(value: FilmRecipe) {
         val colorChanged=recipe.colorHash!=value.colorHash;recipe=value
         if(colorChanged) {revision++;needsLut=true;if(request>0) FilmEngine.cancelBake(request);scheduleLut()}
@@ -275,7 +294,7 @@ class CameraCoordinator(private val context: Context,private val repository: Pho
     fun capture(rotation: Int) {
         val s=mutable.value;if(!active || !s.ready || s.switching || s.busy || s.updating || s.framingPending || s.whiteBalance.pending) return
         if(android.os.StatFs(context.filesDir.path).availableBytes<300L*1024*1024) {mutable.value=s.copy(message=LocalDiagnostics.failure("SAVE-003","storage-check",tr(Texts.string.low_storage_keep_at_least_300_mb_free)));return}
-        val frozen=recipe;mutable.value=s.copy(busy=true,ready=false,message=tr(Texts.string.capturing))
+        val frozen=recipe;mutable.value=s.copy(busy=true,ready=false,message=s.night?.let {tr(Texts.string.night_capturing,it.seconds)} ?: tr(Texts.string.capturing))
         LocalDiagnostics.event("SHOT.start","route=${s.info?.route} rotation=$rotation")
         val timing=CaptureTiming {stage->update {it.copy(stage=stage,message=when(stage) {"rawDevelop"->tr(Texts.string.developing);"nativeCall"->tr(Texts.string.rendering_film_photo);"albumSave"->tr(Texts.string.saving_to_gallery);else->tr(Texts.string.processing_photo)})}}
         val id="pair_"+UUID.randomUUID()

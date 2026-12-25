@@ -298,4 +298,8 @@
     <string name="photos_imported">"已匯入 %1$d 張照片。"</string>
     <string name="photos_import_failed">"%1$d 張失敗，%2$d 張未處理。"</string>
     <string name="photo_import_failure">"第 %1$d 張：%2$s"</string>
+    <string name="night_sky">"星空"</string>
+    <string name="night_off">"關閉"</string>
+    <string name="night_seconds">"%1$d 秒"</string>
+    <string name="night_capturing">"延時 3 秒後曝光 %1$d 秒，請保持手機靜止。"</string>
 </resources>

@@ -297,4 +297,8 @@
     <string name="photos_imported">"已导入 %1$d 张照片。"</string>
     <string name="photos_import_failed">"%1$d 张失败，%2$d 张未处理。"</string>
     <string name="photo_import_failure">"第 %1$d 张：%2$s"</string>
+    <string name="night_sky">"星空"</string>
+    <string name="night_off">"关闭"</string>
+    <string name="night_seconds">"%1$d 秒"</string>
+    <string name="night_capturing">"延时 3 秒后曝光 %1$d 秒，请保持手机静止。"</string>
 </resources>
